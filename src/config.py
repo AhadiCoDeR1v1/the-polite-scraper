@@ -8,7 +8,7 @@ START_URL = "https://books.toscrape.com/catalogue/page-1.html"
 ROBOTS_URL = "https://books.toscrape.com/robots.txt"
 
 # Politeness parameters
-USER_AGENT = "FlyRankInternship-A9/1.0 (+https://github.com/ahadiqbal/the-polite-scraper)"
+USER_AGENT = "FlyRankInternship-A9/1.0 (+https://github.com/AhadiCoDeR1v1/the-polite-scraper)"
 REQUEST_TIMEOUT = 10  # Seconds before aborting request
 MIN_REQUEST_DELAY = 0.5  # Polite delay in seconds (500 ms minimum)
 MAX_RETRIES = 1  # Retry once on 5xx or timeout

@@ -22,7 +22,7 @@
 Clone the repository and run the entire pipeline in under 1 minute:
 
 ```bash
-git clone https://github.com/ahadiqbal/the-polite-scraper.git && cd the-polite-scraper && python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && python -m src.main
+git clone https://github.com/AhadiCoDeR1v1/the-polite-scraper.git && cd the-polite-scraper && python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && python -m src.main
 ```
 
 ---
@@ -92,7 +92,7 @@ class ValidatedBookRecord(BaseModel):
 
 ## 5. Politeness Rules Followed
 
-1. **Honest Identifying User-Agent**: Every request sends `User-Agent: FlyRankInternship-A9/1.0 (+https://github.com/ahadiqbal/the-polite-scraper)` so webmasters can immediately identify the bot and contact the owner.
+1. **Honest Identifying User-Agent**: Every request sends `User-Agent: FlyRankInternship-A9/1.0 (+https://github.com/AhadiCoDeR1v1/the-polite-scraper)` so webmasters can immediately identify the bot and contact the owner.
 2. **Polite Request Throttling**: Enforces a minimum **500 ms delay** (`time.sleep(0.5)`) between consecutive live HTTP network requests to avoid overwhelming the server.
 3. **Strict Timeout**: Every request is bounded by a **10-second timeout** to ensure the scraper never hangs indefinitely on dead connections.
 4. **Local Filesystem Cache**: Downloaded HTML pages are stored in `cache/`. Re-runs read directly from disk (`[CACHE HIT]`), eliminating redundant traffic to the target website during development and testing.

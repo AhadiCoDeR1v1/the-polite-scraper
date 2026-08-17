@@ -5,7 +5,7 @@ Write a robust, polite web scraping script in Python using `requests`, `beautifu
 Requirements:
 1. Scope: Scrape the first 3 catalogue pages only (page-1.html, page-2.html, page-3.html) to discover exactly 60 unique book detail page URLs. Follow the pagination 'next' link rather than hardcoding.
 2. Politeness:
-   - Send a custom User-Agent identifying the client: 'FlyRankInternship-A9/1.0 (+https://github.com/ahadiqbal/the-polite-scraper)'.
+   - Send a custom User-Agent identifying the client: 'FlyRankInternship-A9/1.0 (+https://github.com/AhadiCoDeR1v1/the-polite-scraper)'.
    - Enforce a polite delay of at least 500ms between live network requests.
    - Set a 10-second timeout per HTTP request.
    - Implement local HTML caching in a 'cache/' directory: if a page is already cached, read from disk without delay.

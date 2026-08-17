@@ -19,7 +19,7 @@ OUTPUT_DIR = Path("output_ai")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
-USER_AGENT = "FlyRankInternship-A9/1.0 (+https://github.com/ahadiqbal/the-polite-scraper)"
+USER_AGENT = "FlyRankInternship-A9/1.0 (+https://github.com/AhadiCoDeR1v1/the-polite-scraper)"
 TIMEOUT = 10
 DELAY = 0.5
 
