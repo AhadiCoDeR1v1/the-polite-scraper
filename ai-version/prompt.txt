@@ -1,0 +1,24 @@
+Prompt for AI Rematch:
+--------------------------------------------------------------------------------
+Write a robust, polite web scraping script in Python using `requests`, `beautifulsoup4`, and `pydantic` to scrape book data from https://books.toscrape.com/.
+
+Requirements:
+1. Scope: Scrape the first 3 catalogue pages only (page-1.html, page-2.html, page-3.html) to discover exactly 60 unique book detail page URLs. Follow the pagination 'next' link rather than hardcoding.
+2. Politeness:
+   - Send a custom User-Agent identifying the client: 'FlyRankInternship-A9/1.0 (+https://github.com/ahadiqbal/the-polite-scraper)'.
+   - Enforce a polite delay of at least 500ms between live network requests.
+   - Set a 10-second timeout per HTTP request.
+   - Implement local HTML caching in a 'cache/' directory: if a page is already cached, read from disk without delay.
+3. Extraction:
+   - On each of the 60 book detail pages, target the product area and extract 8 raw fields:
+     `title`, `product_url` (absolute), `price_text`, `availability_text`, `rating_text` (e.g. 'Three'), `description` (store None/null if missing, do not invent text), `source_page` (catalogue page provenance), and `fetched_at` (ISO timestamp).
+4. Validation & Storage:
+   - Normalize `price_text` (e.g. '£51.77') into a numeric float `price_gbp` (51.77).
+   - Validate every record against a Pydantic model with strict field constraints.
+   - Save validated records to 'output/books.json'. Deduplicate by canonical `product_url` so reruns produce exactly 60 records (idempotency).
+   - Save any validation errors to 'output/errors.json'.
+5. Fault Tolerance & Reporting:
+   - Handle broken pages / 404s individually so 1 failed page is logged and skipped without crashing the remaining 59 records.
+   - Do not retry 404/403 errors; retry 5xx/timeouts once with backoff.
+   - At the end of the run, write a JSON run report to 'output/run-report.json' with start time, end time, duration, catalogue pages visited, pages fetched, cache hits, total discovered, valid records, invalid records, failed pages, and failed URLs.
+--------------------------------------------------------------------------------

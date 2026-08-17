@@ -106,9 +106,9 @@ class ValidatedBookRecord(BaseModel):
 
 ```json
 {
-  "start_time": "2026-08-17T18:06:15Z",
-  "end_time": "2026-08-17T18:06:16Z",
-  "duration_seconds": 1.1,
+  "start_time": "2026-08-17T18:08:48Z",
+  "end_time": "2026-08-17T18:08:50Z",
+  "duration_seconds": 1.29,
   "catalogue_pages_visited": 3,
   "pages_fetched": 63,
   "cache_hits": 63,
@@ -137,3 +137,33 @@ class ValidatedBookRecord(BaseModel):
 > 1. **Prioritize Official APIs**: Always inspect for and use an official, documented API when one exists.
 > 2. **Respect Access Controls**: Never attempt to bypass authentication walls, paywalls, rate limit blocks, or CAPTCHAs.
 > 3. **Collect Only What You Need**: Respect the target's bandwidth and storage by scoping queries to necessary fields and pages only, and cache locally to prevent repetitive fetches.
+
+---
+
+## 9. Bonus Stage: AI vs Me (The Rematch)
+
+In accordance with Stage B of the assignment, the entire scraping specification was described in a standalone prompt (`ai-version/prompt.txt`) and generated in quarantine under `ai-version/scraper_ai.py`.
+
+### The Prompt Used
+```text
+Write a robust, polite web scraping script in Python using requests, beautifulsoup4, and pydantic to scrape book data from https://books.toscrape.com/.
+Requirements: Scrape first 3 catalogue pages (60 books), polite user-agent, 500ms delay, 10s timeout, local cache/ directory, 8 raw fields + normalized price_gbp, Pydantic validation, idempotent books.json output, individual page fault tolerance (skip 404s, retry 5xx), and a run-report.json.
+```
+
+### Checkpoint Results Comparison
+
+| Evaluation Metric | Hand-Built Architecture (`src/`) | Quarantined AI Version (`ai-version/`) |
+| :--- | :--- | :--- |
+| **Unique Books Discovered** | **60 / 60** | **60 / 60** |
+| **Idempotent Reruns** | **60 records (0 duplicates)** | **60 records (0 duplicates)** |
+| **Fault Tolerance (Injected 404)** | **Pass** (logs 404, 60 good records survive) | **Pass** (logs 404, 60 good records survive) |
+| **Architectural Separation** | **7 modular components** (`fetcher`, `crawler`, etc.) | **Monolithic script** (150 lines) |
+| **Unit Test Coverage** | **7 automated tests with fixtures** (`pytest`) | **0 tests** |
+| **Observability Dashboard** | **Interactive HTML Dashboard (`output/dashboard.html`)** | **None** |
+| **Format Exports** | **JSON + CSV + Run Report** | **JSON + Run Report only** |
+
+### Three Concrete Differences & Critical Engineering Review
+
+1. **Architecture & Modularity**: The AI produced a single monolithic script (`scraper_ai.py`). While concise, it couples networking, HTML parsing, business validation, and storage. The hand-built system strictly decouples these into single-responsibility modules (`src/fetcher.py`, `src/crawler.py`, `src/parser.py`, `src/models.py`, `src/storage.py`), making each layer unit-testable in isolation without live network calls.
+2. **Predictable Semantic Caching vs Opaque Hashing**: The hand-built scraper derives predictable, human-readable cache filenames (e.g. `catalogue-page-1.html`, `detail-a-light-in-the-attic_1000.html`), making cache inspection and checkpoint verification instant. The AI relied purely on SHA-256 hashes (`ai_cache_1a8f9...html`), obscuring the cache contents.
+3. **Deep Field Normalization**: The hand-built scraper cleans whitespace comprehensively across titles and descriptions and extracts structured stock counts (`stock_count: 22`, `in_stock: True`) and star integers (`rating_stars: 3`). The AI version only captured raw strings and a basic float conversion.
