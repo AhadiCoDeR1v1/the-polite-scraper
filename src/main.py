@@ -6,10 +6,21 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List
 
-from src.config import CACHE_DIR, OUTPUT_DIR, START_URL
+from src.config import (
+    BOOKS_CSV_PATH,
+    BOOKS_JSON_PATH,
+    CACHE_DIR,
+    ERRORS_JSON_PATH,
+    OUTPUT_DIR,
+    RUN_REPORT_JSON_PATH,
+    START_URL,
+)
 from src.crawler import CatalogueCrawler
 from src.fetcher import PoliteFetcher
+from src.models import ValidatedBookRecord, ValidationErrorRecord
+from src.normalizer import normalize_record
 from src.parser import extract_raw_record
+from src.storage import StorageManager
 
 
 def run_stage_1(fetcher: PoliteFetcher) -> None:
@@ -53,7 +64,6 @@ def run_stage_3(fetcher: PoliteFetcher) -> List[Dict[str, Any]]:
         else:
             print(f"[STAGE 3 WARNING] Failed to extract {book.url}: {fetch_res.error}")
 
-    # Checkpoint output
     if raw_records:
         print("\n--- Complete Raw Record Example (Stage 3 Checkpoint) ---")
         print(json.dumps(raw_records[0], indent=2, ensure_ascii=False))
@@ -61,6 +71,46 @@ def run_stage_3(fetcher: PoliteFetcher) -> List[Dict[str, Any]]:
 
     print(f"detail_pages={len(raw_records)}")
     return raw_records
+
+
+def run_stage_4(fetcher: PoliteFetcher) -> List[ValidatedBookRecord]:
+    """Stage 4: Normalize, validate with Pydantic, save to output/books.json idempotently."""
+    print("=== Stage 4: Validate Normalized Records ===")
+    raw_records = run_stage_3(fetcher)
+    
+    validated_records: List[ValidatedBookRecord] = []
+    validation_errors: List[ValidationErrorRecord] = []
+
+    for raw in raw_records:
+        valid_rec, err_rec = normalize_record(raw)
+        if valid_rec:
+            validated_records.append(valid_rec)
+        elif err_rec:
+            validation_errors.append(err_rec)
+
+    storage = StorageManager(output_dir=OUTPUT_DIR)
+    storage.save_books_json(validated_records)
+    storage.save_errors_json(validation_errors)
+
+    # Validate Checkpoint rules
+    saved_books = json.loads(BOOKS_JSON_PATH.read_text(encoding="utf-8"))
+    count_valid = len(saved_books)
+    all_prices_numeric = all(isinstance(b["price_gbp"], (int, float)) for b in saved_books)
+    all_urls_https = all(b["product_url"].startswith("https://") for b in saved_books)
+
+    # Test idempotency (re-save the exact same records)
+    storage.save_books_json(validated_records)
+    resaved_books = json.loads(BOOKS_JSON_PATH.read_text(encoding="utf-8"))
+    rerun_count = len(resaved_books)
+
+    print(f"\n--- Checkpoint Stage 4 Validation ---")
+    print(f"books.json record count: {count_valid} (Expected: 60)")
+    print(f"All price_gbp are numeric: {all_prices_numeric}")
+    print(f"All product_url start with https://: {all_urls_https}")
+    print(f"Rerun count after idempotent write: {rerun_count} (Still exactly 60: {rerun_count == 60})")
+    print(f"-------------------------------------")
+
+    return validated_records
 
 
 def main() -> None:
@@ -86,8 +136,10 @@ def main() -> None:
         run_stage_2(fetcher)
     elif args.stage == 3:
         run_stage_3(fetcher)
+    elif args.stage == 4:
+        run_stage_4(fetcher)
     else:
-        run_stage_3(fetcher)
+        run_stage_4(fetcher)
 
 
 if __name__ == "__main__":
