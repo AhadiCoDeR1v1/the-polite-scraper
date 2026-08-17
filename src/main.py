@@ -1,8 +1,10 @@
-"""The Polite Scraper - Main Entrypoint & Checkpoints."""
+"""The Polite Scraper - Main Entrypoint & Pipeline Checkpoints."""
 
 import argparse
+from datetime import datetime, timezone
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -15,9 +17,9 @@ from src.config import (
     RUN_REPORT_JSON_PATH,
     START_URL,
 )
-from src.crawler import CatalogueCrawler
+from src.crawler import CatalogueCrawler, DiscoveredBook
 from src.fetcher import PoliteFetcher
-from src.models import ValidatedBookRecord, ValidationErrorRecord
+from src.models import RunReport, ValidatedBookRecord, ValidationErrorRecord
 from src.normalizer import normalize_record
 from src.parser import extract_raw_record
 from src.storage import StorageManager
@@ -92,13 +94,11 @@ def run_stage_4(fetcher: PoliteFetcher) -> List[ValidatedBookRecord]:
     storage.save_books_json(validated_records)
     storage.save_errors_json(validation_errors)
 
-    # Validate Checkpoint rules
     saved_books = json.loads(BOOKS_JSON_PATH.read_text(encoding="utf-8"))
     count_valid = len(saved_books)
     all_prices_numeric = all(isinstance(b["price_gbp"], (int, float)) for b in saved_books)
     all_urls_https = all(b["product_url"].startswith("https://") for b in saved_books)
 
-    # Test idempotency (re-save the exact same records)
     storage.save_books_json(validated_records)
     resaved_books = json.loads(BOOKS_JSON_PATH.read_text(encoding="utf-8"))
     rerun_count = len(resaved_books)
@@ -111,6 +111,86 @@ def run_stage_4(fetcher: PoliteFetcher) -> List[ValidatedBookRecord]:
     print(f"-------------------------------------")
 
     return validated_records
+
+
+def run_stage_5(fetcher: PoliteFetcher, inject_fault: bool = True) -> RunReport:
+    """Stage 5: Fault tolerance & run reporting. Survives broken pages without crashing."""
+    print(f"=== Stage 5: Survive Failures, Report the Run (inject_fault={inject_fault}) ===")
+    start_time_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    start_timestamp = time.time()
+
+    crawl_result = CatalogueCrawler(fetcher=fetcher, start_url=START_URL, max_pages=3).crawl()
+    book_queue = list(crawl_result.discovered_books)
+
+    if inject_fault:
+        synthetic_broken = DiscoveredBook(
+            url="https://books.toscrape.com/catalogue/fake-broken-book-404_9999/index.html",
+            source_page="https://books.toscrape.com/catalogue/page-1.html",
+        )
+        # Insert in the middle to test that the loop continues afterwards
+        book_queue.insert(10, synthetic_broken)
+        print(f"[TEST INJECTION] Injected 1 synthetic broken URL: {synthetic_broken.url}")
+
+    validated_records: List[ValidatedBookRecord] = []
+    validation_errors: List[ValidationErrorRecord] = []
+    failed_urls: List[str] = []
+
+    for book in book_queue:
+        try:
+            fetch_res = fetcher.fetch(book.url)
+            if fetch_res.status_code != 200 or not fetch_res.content:
+                print(f"[PAGE SKIP] Skipping broken page {book.url} (Error: {fetch_res.error})")
+                failed_urls.append(book.url)
+                continue
+
+            raw_record = extract_raw_record(
+                html_content=fetch_res.content,
+                product_url=book.url,
+                source_page=book.source_page,
+            )
+
+            valid_rec, err_rec = normalize_record(raw_record)
+            if valid_rec:
+                validated_records.append(valid_rec)
+            elif err_rec:
+                validation_errors.append(err_rec)
+
+        except Exception as exc:
+            print(f"[EXCEPTION HANDLED] Failed processing {book.url}: {exc}")
+            failed_urls.append(book.url)
+
+    storage = StorageManager(output_dir=OUTPUT_DIR)
+    storage.save_books_json(validated_records)
+    storage.save_errors_json(validation_errors)
+
+    end_time_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    duration = round(time.time() - start_timestamp, 2)
+
+    report = RunReport(
+        start_time=start_time_iso,
+        end_time=end_time_iso,
+        duration_seconds=duration,
+        catalogue_pages_visited=len(crawl_result.catalogue_pages_visited),
+        pages_fetched=fetcher.stats_network_fetches + fetcher.stats_cache_hits,
+        cache_hits=fetcher.stats_cache_hits,
+        total_discovered=len(book_queue),
+        valid_records=len(validated_records),
+        invalid_records=len(validation_errors),
+        failed_pages=len(failed_urls),
+        failed_urls=failed_urls,
+    )
+
+    RUN_REPORT_JSON_PATH.write_text(json.dumps(report.model_dump(), indent=2), encoding="utf-8")
+    print(f"[STORAGE] Written run report to {RUN_REPORT_JSON_PATH.name}")
+
+    print("\n--- Stage 5 Checkpoint Run Report ---")
+    print(json.dumps(report.model_dump(), indent=2))
+    print("-------------------------------------")
+
+    saved_books = json.loads(BOOKS_JSON_PATH.read_text(encoding="utf-8"))
+    print(f"Checkpoint Stage 5: books.json records = {len(saved_books)}, failed_pages = {report.failed_pages}")
+
+    return report
 
 
 def main() -> None:
@@ -138,8 +218,12 @@ def main() -> None:
         run_stage_3(fetcher)
     elif args.stage == 4:
         run_stage_4(fetcher)
+    elif args.stage == 5:
+        run_stage_5(fetcher, inject_fault=True)
     else:
-        run_stage_4(fetcher)
+        # Default full run without injected fault
+        inject = args.inject_fault
+        run_stage_5(fetcher, inject_fault=inject)
 
 
 if __name__ == "__main__":

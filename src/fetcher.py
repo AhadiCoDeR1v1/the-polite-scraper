@@ -1,16 +1,17 @@
-"""Polite HTTP Fetcher with caching, timeouts, User-Agent, and delay."""
+"""Polite HTTP Fetcher with caching, timeouts, retries, and rate limiting."""
 
 import hashlib
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
 
 import requests
 
-from src.config import CACHE_DIR, MIN_REQUEST_DELAY, REQUEST_TIMEOUT, USER_AGENT
+from src.config import BACKOFF_BASE_SECONDS, CACHE_DIR, MAX_RETRIES, MIN_REQUEST_DELAY, REQUEST_TIMEOUT, USER_AGENT
 
 
 @dataclass
@@ -24,13 +25,21 @@ class FetchResult:
 
 
 class PoliteFetcher:
-    """A polite HTTP client that respects the target server with caching, delays, and headers."""
+    """A polite HTTP client that respects the target server with caching, delays, retries, and headers."""
 
-    def __init__(self, cache_dir: Path = CACHE_DIR, min_delay: float = MIN_REQUEST_DELAY, user_agent: str = USER_AGENT, timeout: int = REQUEST_TIMEOUT):
+    def __init__(
+        self,
+        cache_dir: Path = CACHE_DIR,
+        min_delay: float = MIN_REQUEST_DELAY,
+        user_agent: str = USER_AGENT,
+        timeout: int = REQUEST_TIMEOUT,
+        max_retries: int = MAX_RETRIES,
+    ):
         self.cache_dir = Path(cache_dir)
         self.min_delay = min_delay
         self.user_agent = user_agent
         self.timeout = timeout
+        self.max_retries = max_retries
         self.session = requests.Session()
         self.session.headers.update({
             "User-Agent": self.user_agent,
@@ -39,6 +48,11 @@ class PoliteFetcher:
         })
         self._last_request_time: float = 0.0
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+
+        # Telemetry stats
+        self.stats_cache_hits: int = 0
+        self.stats_network_fetches: int = 0
+        self.stats_failures: int = 0
 
     def _get_cache_path(self, url: str) -> Path:
         """Derive a predictable, clean filesystem cache path for a URL."""
@@ -66,7 +80,7 @@ class PoliteFetcher:
         return self.cache_dir / f"page_{safe_name}_{url_hash}.html"
 
     def fetch(self, url: str, force_refresh: bool = False) -> FetchResult:
-        """Fetch a page either from local cache or via polite HTTP GET."""
+        """Fetch a page either from local cache or via polite HTTP GET with retries."""
         cache_path = self._get_cache_path(url)
 
         # 1. Check local cache first
@@ -74,6 +88,7 @@ class PoliteFetcher:
             try:
                 html_content = cache_path.read_text(encoding="utf-8")
                 size = len(html_content.encode("utf-8"))
+                self.stats_cache_hits += 1
                 print(f"[CACHE HIT] {url} -> {cache_path.name} ({size} bytes)")
                 return FetchResult(
                     url=url,
@@ -85,22 +100,61 @@ class PoliteFetcher:
             except Exception as e:
                 print(f"[CACHE READ ERROR] {url}: {e}")
 
-        # 2. Enforce polite delay between network requests
-        now = time.time()
-        elapsed = now - self._last_request_time
-        if elapsed < self.min_delay:
-            time.sleep(self.min_delay - elapsed)
+        # 2. Network Fetch with polite delay and retry logic
+        attempts = 0
+        max_attempts = 1 + self.max_retries
 
-        # 3. Perform network fetch
-        try:
-            self._last_request_time = time.time()
-            response = self.session.get(url, timeout=self.timeout)
-            response.encoding = "utf-8"  # Ensure proper UTF-8 decoding for currency symbols (£)
-            size = len(response.content)
+        while attempts < max_attempts:
+            attempts += 1
+            now = time.time()
+            elapsed = now - self._last_request_time
+            if elapsed < self.min_delay:
+                time.sleep(self.min_delay - elapsed)
 
-            # Check status code
-            if response.status_code != 200:
-                print(f"[FETCH FAILED] {url} (HTTP status: {response.status_code})")
+            try:
+                self._last_request_time = time.time()
+                self.stats_network_fetches += 1
+                response = self.session.get(url, timeout=self.timeout)
+                response.encoding = "utf-8"
+                size = len(response.content)
+
+                # HTTP 200 OK -> Cache and return
+                if response.status_code == 200:
+                    html_text = response.text
+                    cache_path.parent.mkdir(parents=True, exist_ok=True)
+                    cache_path.write_text(html_text, encoding="utf-8")
+                    print(f"[FETCH] {url} (Status 200, {size} bytes, attempt {attempts}) -> cached")
+                    return FetchResult(
+                        url=url,
+                        status_code=200,
+                        content=html_text,
+                        size_bytes=size,
+                        from_cache=False,
+                    )
+
+                # 404 Not Found or 403 Forbidden: Do NOT retry (polite robot rule)
+                if response.status_code in (403, 404):
+                    self.stats_failures += 1
+                    print(f"[FETCH FAILED (NO RETRY)] {url} (HTTP status: {response.status_code})")
+                    return FetchResult(
+                        url=url,
+                        status_code=response.status_code,
+                        content="",
+                        size_bytes=size,
+                        from_cache=False,
+                        error=f"HTTP {response.status_code} (Non-retryable client error)",
+                    )
+
+                # Server error 5xx: Check Retry-After and retry if attempts remain
+                if 500 <= response.status_code < 600 and attempts < max_attempts:
+                    retry_after = response.headers.get("Retry-After")
+                    delay = int(retry_after) if retry_after and retry_after.isdigit() else BACKOFF_BASE_SECONDS * (2 ** (attempts - 1))
+                    print(f"[SERVER ERROR {response.status_code}] Retrying {url} in {delay}s (attempt {attempts}/{max_attempts})...")
+                    time.sleep(delay)
+                    continue
+
+                # Unrecoverable error
+                self.stats_failures += 1
                 return FetchResult(
                     url=url,
                     status_code=response.status_code,
@@ -110,37 +164,34 @@ class PoliteFetcher:
                     error=f"HTTP {response.status_code}",
                 )
 
-            # 4. Save to cache
-            html_text = response.text
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            cache_path.write_text(html_text, encoding="utf-8")
-            print(f"[FETCH] {url} (Status 200, {size} bytes) -> cached to {cache_path.name}")
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+                if attempts < max_attempts:
+                    delay = BACKOFF_BASE_SECONDS * (2 ** (attempts - 1))
+                    print(f"[NETWORK TIMEOUT/ERROR] {url}: {e}. Retrying in {delay}s (attempt {attempts}/{max_attempts})...")
+                    time.sleep(delay)
+                    continue
+                else:
+                    self.stats_failures += 1
+                    print(f"[FETCH FAILED] {url} timed out/failed after {attempts} attempts: {e}")
+                    return FetchResult(
+                        url=url,
+                        status_code=0,
+                        content="",
+                        size_bytes=0,
+                        from_cache=False,
+                        error=str(e),
+                    )
+            except requests.exceptions.RequestException as e:
+                self.stats_failures += 1
+                print(f"[NETWORK ERROR] Failed to fetch {url}: {e}")
+                return FetchResult(
+                    url=url,
+                    status_code=0,
+                    content="",
+                    size_bytes=0,
+                    from_cache=False,
+                    error=str(e),
+                )
 
-            return FetchResult(
-                url=url,
-                status_code=200,
-                content=html_text,
-                size_bytes=size,
-                from_cache=False,
-            )
-
-        except requests.exceptions.Timeout:
-            print(f"[TIMEOUT] Request to {url} timed out after {self.timeout}s")
-            return FetchResult(
-                url=url,
-                status_code=0,
-                content="",
-                size_bytes=0,
-                from_cache=False,
-                error=f"Timeout after {self.timeout}s",
-            )
-        except requests.exceptions.RequestException as e:
-            print(f"[NETWORK ERROR] Failed to fetch {url}: {e}")
-            return FetchResult(
-                url=url,
-                status_code=0,
-                content="",
-                size_bytes=0,
-                from_cache=False,
-                error=str(e),
-            )
+        self.stats_failures += 1
+        return FetchResult(url=url, status_code=0, content="", size_bytes=0, from_cache=False, error="Max retries exceeded")
