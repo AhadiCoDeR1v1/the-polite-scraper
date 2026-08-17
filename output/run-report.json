@@ -1,13 +1,15 @@
 {
-  "start_time": "2026-08-17T18:08:48Z",
-  "end_time": "2026-08-17T18:08:50Z",
-  "duration_seconds": 1.29,
+  "start_time": "2026-08-17T18:25:18Z",
+  "end_time": "2026-08-17T18:25:20Z",
+  "duration_seconds": 2.23,
   "catalogue_pages_visited": 3,
-  "pages_fetched": 63,
+  "pages_fetched": 64,
   "cache_hits": 63,
-  "total_discovered": 60,
+  "total_discovered": 61,
   "valid_records": 60,
   "invalid_records": 0,
-  "failed_pages": 0,
-  "failed_urls": []
+  "failed_pages": 1,
+  "failed_urls": [
+    "https://books.toscrape.com/catalogue/fake-broken-book-404_9999/index.html"
+  ]
 }
