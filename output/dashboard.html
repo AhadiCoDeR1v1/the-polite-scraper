@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Polite Scraper — Observability Dashboard</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card-bg: #1e293b;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent: #38bdf8;
+            --accent-glow: rgba(56, 189, 248, 0.15);
+            --success: #34d399;
+            --warning: #fbbf24;
+            --danger: #f87171;
+            --border: #334155;
+            --star: #f59e0b;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg);
+            color: var(--text-main);
+            padding: 2rem;
+            line-height: 1.5;
+        }
+        .container { max-width: 1280px; margin: 0 auto; }
+        header {
+            margin-bottom: 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 1.5rem;
+        }
+        h1 { font-size: 1.8rem; font-weight: 700; color: #fff; }
+        .subtitle { color: var(--text-muted); font-size: 0.95rem; margin-top: 0.25rem; }
+        .freshness-pill {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            padding: 0.5rem 1rem;
+            border-radius: 9999px;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+        .freshness-pill strong { color: var(--accent); }
+        
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 1.25rem;
+            margin-bottom: 2rem;
+        }
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1.25rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+        .card-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+        .card-val { font-size: 1.9rem; font-weight: 700; margin-top: 0.4rem; color: #fff; }
+        .card-sub { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem; }
+        
+        .charts-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.25rem;
+            margin-bottom: 2rem;
+        }
+        @media(max-width: 768px) { .charts-row { grid-template-columns: 1fr; } }
+        
+        .rating-bar {
+            display: flex;
+            align-items: center;
+            margin-top: 0.6rem;
+            gap: 0.75rem;
+            font-size: 0.85rem;
+        }
+        .bar-container {
+            flex-grow: 1;
+            background: #0f172a;
+            border-radius: 6px;
+            height: 10px;
+            overflow: hidden;
+        }
+        .bar-fill {
+            background: var(--star);
+            height: 100%;
+            border-radius: 6px;
+        }
+        
+        .table-section {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1.5rem;
+            overflow-x: auto;
+        }
+        .table-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.25rem;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        .table-header h2 { font-size: 1.25rem; font-weight: 600; }
+        .search-input {
+            background: #0f172a;
+            border: 1px solid var(--border);
+            color: #fff;
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            min-width: 260px;
+        }
+        .search-input:focus { outline: none; border-color: var(--accent); }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9rem;
+            text-align: left;
+        }
+        th {
+            padding: 0.75rem 1rem;
+            border-bottom: 2px solid var(--border);
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 0.75rem;
+            letter-spacing: 0.05em;
+        }
+        td {
+            padding: 0.85rem 1rem;
+            border-bottom: 1px solid var(--border);
+            vertical-align: middle;
+        }
+        tr:hover td { background-color: rgba(255, 255, 255, 0.02); }
+        .font-medium { font-weight: 600; color: #fff; max-width: 250px; }
+        .price { font-family: monospace; font-weight: 700; color: var(--success); font-size: 0.95rem; }
+        .stars { color: var(--star); }
+        .badge {
+            display: inline-block;
+            padding: 0.25rem 0.5rem;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+        .badge.in-stock { background: rgba(52, 211, 153, 0.15); color: var(--success); border: 1px solid rgba(52, 211, 153, 0.3); }
+        .desc-text { color: var(--text-muted); font-size: 0.8rem; max-width: 320px; }
+        .link-btn {
+            color: var(--accent);
+            text-decoration: none;
+            font-weight: 500;
+            font-size: 0.85rem;
+        }
+        .link-btn:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div>
+                <h1>The Polite Scraper — Observability Dashboard</h1>
+                <p class="subtitle">Scraping Pipeline Execution Monitor & Schema Analytics</p>
+            </div>
+            <div class="freshness-pill">
+                Last Fresh: <strong>2026-08-17T18:08:50Z</strong>
+            </div>
+        </header>
+
+        <div class="grid">
+            <div class="card">
+                <div class="card-label">Validated Records</div>
+                <div class="card-val">60</div>
+                <div class="card-sub">100% schema compliant</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Average Price</div>
+                <div class="card-val">£35.00</div>
+                <div class="card-sub">Min: £12.84 | Max: £57.31</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Run Duration</div>
+                <div class="card-val">1.29s</div>
+                <div class="card-sub">Cache Hits: 63 / 63</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Fault Resilience</div>
+                <div class="card-val" style="color: var(--success);">0 Failed</div>
+                <div class="card-sub">0 crashes observed</div>
+            </div>
+        </div>
+
+        <div class="charts-row">
+            <div class="card">
+                <div class="card-label">Rating Distribution</div>
+                <div style="margin-top: 1rem;">
+                    
+                    <div class="rating-bar">
+                        <span style="min-width: 60px;">5 Stars</span>
+                        <div class="bar-container">
+                            <div class="bar-fill" style="width: 23.333333333333332%;"></div>
+                        </div>
+                        <span style="min-width: 30px; text-align: right; color: var(--text-muted);">14</span>
+                    </div>
+                    
+                    <div class="rating-bar">
+                        <span style="min-width: 60px;">4 Stars</span>
+                        <div class="bar-container">
+                            <div class="bar-fill" style="width: 16.666666666666664%;"></div>
+                        </div>
+                        <span style="min-width: 30px; text-align: right; color: var(--text-muted);">10</span>
+                    </div>
+                    
+                    <div class="rating-bar">
+                        <span style="min-width: 60px;">3 Stars</span>
+                        <div class="bar-container">
+                            <div class="bar-fill" style="width: 21.666666666666668%;"></div>
+                        </div>
+                        <span style="min-width: 30px; text-align: right; color: var(--text-muted);">13</span>
+                    </div>
+                    
+                    <div class="rating-bar">
+                        <span style="min-width: 60px;">2 Stars</span>
+                        <div class="bar-container">
+                            <div class="bar-fill" style="width: 13.333333333333334%;"></div>
+                        </div>
+                        <span style="min-width: 30px; text-align: right; color: var(--text-muted);">8</span>
+                    </div>
+                    
+                    <div class="rating-bar">
+                        <span style="min-width: 60px;">1 Stars</span>
+                        <div class="bar-container">
+                            <div class="bar-fill" style="width: 25.0%;"></div>
+                        </div>
+                        <span style="min-width: 30px; text-align: right; color: var(--text-muted);">15</span>
+                    </div>
+                    
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-label">Telemetry & Politeness Checklist</div>
+                <ul style="margin-top: 1rem; list-style: none; font-size: 0.88rem; color: var(--text-muted); display: flex; flex-direction: column; gap: 0.6rem;">
+                    <li>✓ <strong>User-Agent:</strong> Transparently identifies as polite crawler</li>
+                    <li>✓ <strong>Rate Throttling:</strong> $\ge$ 500ms delay between live network hits</li>
+                    <li>✓ <strong>Deterministic Idempotency:</strong> Stable deduplication on canonical URL</li>
+                    <li>✓ <strong>Fault Shield:</strong> Non-retryable 4xx handling and error logging</li>
+                    <li>✓ <strong>Provenance Tracking:</strong> source_page & fetched_at attached to all items</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="table-section">
+            <div class="table-header">
+                <h2>Extracted & Validated Catalogue Records (60)</h2>
+                <input type="text" id="searchInput" class="search-input" placeholder="Filter by title or price..." onkeyup="filterTable()">
+            </div>
+            <table id="booksTable">
+                <thead>
+                    <tr>
+                        <th>Title</th>
+                        <th>Price (GBP)</th>
+                        <th>Rating</th>
+                        <th>Availability</th>
+                        <th>Description Preview</th>
+                        <th>Source</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    
+        <tr>
+            <td class="font-medium">A Light in the Attic</td>
+            <td class="price">£51.77</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (22 available)</span></td>
+            <td class="desc-text">It's hard to imagine a world without A Light in the Attic. This now-classic collection of poetry and drawings from Shel ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/a-light-in-the-attic_1000/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Tipping the Velvet</td>
+            <td class="price">£53.74</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (20 available)</span></td>
+            <td class="desc-text">"Erotic and absorbing...Written with starling power."--"The New York Times Book Review " Nan King, an oyster girl, is ca...</td>
+            <td><a href="https://books.toscrape.com/catalogue/tipping-the-velvet_999/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Soumission</td>
+            <td class="price">£50.10</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (20 available)</span></td>
+            <td class="desc-text">Dans une France assez proche de la nôtre, un homme s’engage dans la carrière universitaire. Peu motivé par l’enseignemen...</td>
+            <td><a href="https://books.toscrape.com/catalogue/soumission_998/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Sharp Objects</td>
+            <td class="price">£47.82</td>
+            <td class="rating"><span class="stars">★★★★☆</span> (Four)</td>
+            <td><span class="badge in-stock">In stock (20 available)</span></td>
+            <td class="desc-text">WICKED above her hipbone, GIRL across her heart Words are like a road map to reporter Camille Preaker’s troubled past. F...</td>
+            <td><a href="https://books.toscrape.com/catalogue/sharp-objects_997/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Sapiens: A Brief History of Humankind</td>
+            <td class="price">£54.23</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (20 available)</span></td>
+            <td class="desc-text">From a renowned historian comes a groundbreaking narrative of humanity’s creation and evolution—a #1 international bests...</td>
+            <td><a href="https://books.toscrape.com/catalogue/sapiens-a-brief-history-of-humankind_996/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Requiem Red</td>
+            <td class="price">£22.65</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Patient Twenty-nine.A monster roams the halls of Soothing Hills Asylum. Three girls dead. 29 is endowed with the curse…o...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-requiem-red_995/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Dirty Little Secrets of Getting Your Dream Job</td>
+            <td class="price">£33.34</td>
+            <td class="rating"><span class="stars">★★★★☆</span> (Four)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Drawing on his extensive experience evaluating applicants for his marketing agency, and featuring stories based on real-...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-dirty-little-secrets-of-getting-your-dream-job_994/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Coming Woman: A Novel Based on the Life of the Infamous Feminist, Victoria Woodhull</td>
+            <td class="price">£17.93</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">"If you have a heart, if you have a soul, Karen Hicks' The Coming Woman will make you fall in love with Victoria Woodhul...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-coming-woman-a-novel-based-on-the-life-of-the-infamous-feminist-victoria-woodhull_993/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Boys in the Boat: Nine Americans and Their Epic Quest for Gold at the 1936 Berlin Olympics</td>
+            <td class="price">£22.60</td>
+            <td class="rating"><span class="stars">★★★★☆</span> (Four)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">For readers of Laura Hillenbrand's Seabiscuit and Unbroken, the dramatic story of the American rowing team that stunned ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-boys-in-the-boat-nine-americans-and-their-epic-quest-for-gold-at-the-1936-berlin-olympics_992/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Black Maria</td>
+            <td class="price">£52.15</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Praise for Aracelis Girmay:"[Girmay's] every loss—she calls them estrangements—is a yearning for connection across time ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-black-maria_991/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Starving Hearts (Triangular Trade Trilogy, #1)</td>
+            <td class="price">£13.99</td>
+            <td class="rating"><span class="stars">★★☆☆☆</span> (Two)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Since her assault, Miss Annette Chetwynd has been plagued by nightmares and worries about an arranged marriage. But she ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/starving-hearts-triangular-trade-trilogy-1_990/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Shakespeare's Sonnets</td>
+            <td class="price">£20.66</td>
+            <td class="rating"><span class="stars">★★★★☆</span> (Four)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">This book is an important and complete collection of the Sonnets of William Shakespeare. Most readers are aware of the g...</td>
+            <td><a href="https://books.toscrape.com/catalogue/shakespeares-sonnets_989/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Set Me Free</td>
+            <td class="price">£17.46</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Aaron Ledbetter’s future had been planned out for him since before he was born. Each year, the Ledbetter family vacation...</td>
+            <td><a href="https://books.toscrape.com/catalogue/set-me-free_988/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Scott Pilgrim's Precious Little Life (Scott Pilgrim #1)</td>
+            <td class="price">£52.29</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Scott Pilgrim's life is totally sweet. He's 23 years old, he's in a rockband, he's "between jobs" and he's dating a cute...</td>
+            <td><a href="https://books.toscrape.com/catalogue/scott-pilgrims-precious-little-life-scott-pilgrim-1_987/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Rip it Up and Start Again</td>
+            <td class="price">£35.02</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Punk's raw power rejuvenated rock, but by the summer of 1977 the movement had become a parody of itself. RIP IT UP AND S...</td>
+            <td><a href="https://books.toscrape.com/catalogue/rip-it-up-and-start-again_986/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Our Band Could Be Your Life: Scenes from the American Indie Underground, 1981-1991</td>
+            <td class="price">£57.25</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">This is the never-before-told story of the musical revolution that happened right under the nose of the Reagan Eighties-...</td>
+            <td><a href="https://books.toscrape.com/catalogue/our-band-could-be-your-life-scenes-from-the-american-indie-underground-1981-1991_985/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Olio</td>
+            <td class="price">£23.88</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Part fact, part fiction, Tyehimba Jess's much anticipated second book weaves sonnet, song, and narrative to examine the ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/olio_984/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Mesaerion: The Best Science Fiction Stories 1800-1849</td>
+            <td class="price">£37.59</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Andrew Barger, award-winning author and engineer, has extensively researched forgotten journals and magazines of the ear...</td>
+            <td><a href="https://books.toscrape.com/catalogue/mesaerion-the-best-science-fiction-stories-1800-1849_983/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Libertarianism for Beginners</td>
+            <td class="price">£51.33</td>
+            <td class="rating"><span class="stars">★★☆☆☆</span> (Two)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Libertarianism isn't about winning elections; it is first and foremost a political philosophy--a description of how, in ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/libertarianism-for-beginners_982/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">It's Only the Himalayas</td>
+            <td class="price">£45.17</td>
+            <td class="rating"><span class="stars">★★☆☆☆</span> (Two)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">“Wherever you go, whatever you do, just . . . don’t do anything stupid.” —My MotherDuring her yearlong adventure backpac...</td>
+            <td><a href="https://books.toscrape.com/catalogue/its-only-the-himalayas_981/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">In Her Wake</td>
+            <td class="price">£12.84</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">A perfect life … until she discovered it wasn’t her own.A tragic family event reveals devastating news that rips apart B...</td>
+            <td><a href="https://books.toscrape.com/catalogue/in-her-wake_980/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">How Music Works</td>
+            <td class="price">£37.32</td>
+            <td class="rating"><span class="stars">★★☆☆☆</span> (Two)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">How Music Works is David Byrne’s remarkable and buoyant celebration of a subject he has spent a lifetime thinking about....</td>
+            <td><a href="https://books.toscrape.com/catalogue/how-music-works_979/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Foolproof Preserving: A Guide to Small Batch Jams, Jellies, Pickles, Condiments, and More: A Foolproof Guide to Making Small Batch Jams, Jellies, Pickles, Condiments, and More</td>
+            <td class="price">£30.52</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Canning perfected the America’s Test Kitchen way. The art of preserving produce by canning and preserving has come full ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/foolproof-preserving-a-guide-to-small-batch-jams-jellies-pickles-condiments-and-more-a-foolproof-guide-to-making-small-batch-jams-jellies-pickles-condiments-and-more_978/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Chase Me (Paris Nights #2)</td>
+            <td class="price">£25.27</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">A Michelin two-star chef at twenty-eight, Violette Lenoir could handle anything, including a cocky burglar who broke int...</td>
+            <td><a href="https://books.toscrape.com/catalogue/chase-me-paris-nights-2_977/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Black Dust</td>
+            <td class="price">£34.53</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">No matter how busy he keeps himself, successful Broadway musician Tobias Spence can’t outrun the memory of a tragic car ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/black-dust_976/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Birdsong: A Story in Pictures</td>
+            <td class="price">£54.64</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Bring the thrilling story of one red bird to life. When an innocent bird meets two cruel kids, their world is forever ch...</td>
+            <td><a href="https://books.toscrape.com/catalogue/birdsong-a-story-in-pictures_975/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">America's Cradle of Quarterbacks: Western Pennsylvania's Football Factory from Johnny Unitas to Joe Montana</td>
+            <td class="price">£22.50</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Any fan of the Baltimore Colts of my era, any fan of my friend and teammate Johnny Unitas, or, for that matter, any fan ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/americas-cradle-of-quarterbacks-western-pennsylvanias-football-factory-from-johnny-unitas-to-joe-montana_974/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Aladdin and His Wonderful Lamp</td>
+            <td class="price">£53.13</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (19 available)</span></td>
+            <td class="desc-text">Planning on seeing Aladdin the Disney musical? Read the classic story of "Aladdin and his Wonderful Lamp" in this sparkl...</td>
+            <td><a href="https://books.toscrape.com/catalogue/aladdin-and-his-wonderful-lamp_973/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Worlds Elsewhere: Journeys Around Shakespeare’s Globe</td>
+            <td class="price">£40.30</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (18 available)</span></td>
+            <td class="desc-text">Anti-apartheid activist, Bollywood screenwriter, Nazi pin-up, hero of the Wild West: this is Shakespeare as you have nev...</td>
+            <td><a href="https://books.toscrape.com/catalogue/worlds-elsewhere-journeys-around-shakespeares-globe_972/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Wall and Piece</td>
+            <td class="price">£44.18</td>
+            <td class="rating"><span class="stars">★★★★☆</span> (Four)</td>
+            <td><span class="badge in-stock">In stock (18 available)</span></td>
+            <td class="desc-text">Banksy, Britain's now-legendary "guerilla" street artist, has painted the walls, streets, and bridges of towns and citie...</td>
+            <td><a href="https://books.toscrape.com/catalogue/wall-and-piece_971/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Four Agreements: A Practical Guide to Personal Freedom</td>
+            <td class="price">£17.66</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (18 available)</span></td>
+            <td class="desc-text">In The Four Agreements, don Miguel Ruiz reveals the source of self-limiting beliefs that rob us of joy and create needle...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-four-agreements-a-practical-guide-to-personal-freedom_970/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Five Love Languages: How to Express Heartfelt Commitment to Your Mate</td>
+            <td class="price">£31.05</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (18 available)</span></td>
+            <td class="desc-text">Are you and your spouse speaking the same language? While love is a many splendored thing, it is sometimes a very confus...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-five-love-languages-how-to-express-heartfelt-commitment-to-your-mate_969/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Elephant Tree</td>
+            <td class="price">£23.82</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (18 available)</span></td>
+            <td class="desc-text">Mark Fallon is an overworked detective investigating a spate of attacks at a string of high profile city centre nightclu...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-elephant-tree_968/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Bear and the Piano</td>
+            <td class="price">£36.89</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (18 available)</span></td>
+            <td class="desc-text">One day, a young bear stumbles upon something he has never seen before in the forest. As time passes, he teaches himself...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-bear-and-the-piano_967/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Sophie's World</td>
+            <td class="price">£15.94</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (18 available)</span></td>
+            <td class="desc-text">A page-turning novel that is also an exploration of the great philosophical concepts of Western thought, Sophie’s World ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/sophies-world_966/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Penny Maybe</td>
+            <td class="price">£33.29</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (18 available)</span></td>
+            <td class="desc-text">Sent to yet another foster family, Penny decides that the way to claim a sense of self is to swim Lake Ontario. Although...</td>
+            <td><a href="https://books.toscrape.com/catalogue/penny-maybe_965/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Maude (1883-1993):She Grew Up with the country</td>
+            <td class="price">£18.02</td>
+            <td class="rating"><span class="stars">★★☆☆☆</span> (Two)</td>
+            <td><span class="badge in-stock">In stock (18 available)</span></td>
+            <td class="desc-text">This new edition of Maude (1883-1993) has been updated by Mardo Williams’ daughters, adding historical details their dad...</td>
+            <td><a href="https://books.toscrape.com/catalogue/maude-1883-1993she-grew-up-with-the-country_964/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">In a Dark, Dark Wood</td>
+            <td class="price">£19.63</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (18 available)</span></td>
+            <td class="desc-text">In a dark, dark wood Nora hasn't seen Clare for ten years. Not since Nora walked out of school one day and never went ba...</td>
+            <td><a href="https://books.toscrape.com/catalogue/in-a-dark-dark-wood_963/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Behind Closed Doors</td>
+            <td class="price">£52.22</td>
+            <td class="rating"><span class="stars">★★★★☆</span> (Four)</td>
+            <td><span class="badge in-stock">In stock (18 available)</span></td>
+            <td class="desc-text">The 2016 debut bloggers can't stop raving about. Perfect for fans of The Girl on the Train and The Ice Twins Everyone kn...</td>
+            <td><a href="https://books.toscrape.com/catalogue/behind-closed-doors_962/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">You can't bury them all: Poems</td>
+            <td class="price">£33.63</td>
+            <td class="rating"><span class="stars">★★☆☆☆</span> (Two)</td>
+            <td><span class="badge in-stock">In stock (17 available)</span></td>
+            <td class="desc-text">A poetry that is at once harrowing, angry, and achingly beautiful Patrick Woodcock has spent the past seven years engagi...</td>
+            <td><a href="https://books.toscrape.com/catalogue/you-cant-bury-them-all-poems_961/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Slow States of Collapse: Poems</td>
+            <td class="price">£57.31</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (17 available)</span></td>
+            <td class="desc-text">The eagerly anticipated debut from one of Canada’s most exciting new poets In her debut collection, Ashley-Elizabeth Bes...</td>
+            <td><a href="https://books.toscrape.com/catalogue/slow-states-of-collapse-poems_960/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Reasons to Stay Alive</td>
+            <td class="price">£26.41</td>
+            <td class="rating"><span class="stars">★★☆☆☆</span> (Two)</td>
+            <td><span class="badge in-stock">In stock (17 available)</span></td>
+            <td class="desc-text">I want life. I want to read it and write it and feel it and live it. I want, for as much of the time as possible in this...</td>
+            <td><a href="https://books.toscrape.com/catalogue/reasons-to-stay-alive_959/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Private Paris (Private #10)</td>
+            <td class="price">£47.61</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (17 available)</span></td>
+            <td class="desc-text">Paris is burning--and only Private's Jack Morgan can put out the fire.When Jack Morgan stops by Private's Paris office, ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/private-paris-private-10_958/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">#HigherSelfie: Wake Up Your Life. Free Your Soul. Find Your Tribe.</td>
+            <td class="price">£23.11</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (17 available)</span></td>
+            <td class="desc-text">There is a cosmic alarm clock going off around the world! #HigherSelfie's aim is to unite all those waking up spirituall...</td>
+            <td><a href="https://books.toscrape.com/catalogue/higherselfie-wake-up-your-life-free-your-soul-find-your-tribe_957/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Without Borders (Wanderlove #1)</td>
+            <td class="price">£45.07</td>
+            <td class="rating"><span class="stars">★★☆☆☆</span> (Two)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">For Annie London, a month in a Central American rainforest means handing out mosquito nets, giving medical aid, and teac...</td>
+            <td><a href="https://books.toscrape.com/catalogue/without-borders-wanderlove-1_956/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">When We Collided</td>
+            <td class="price">£31.77</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">We are seventeen and shattered and still dancing. We have messy, throbbing hearts, and we are stronger than anyone could...</td>
+            <td><a href="https://books.toscrape.com/catalogue/when-we-collided_955/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">We Love You, Charlie Freeman</td>
+            <td class="price">£50.27</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">The Freeman family--Charles, Laurel, and their daughters, teenage Charlotte and nine-year-old Callie--have been invited ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/we-love-you-charlie-freeman_954/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Untitled Collection: Sabbath Poems 2014</td>
+            <td class="price">£14.27</td>
+            <td class="rating"><span class="stars">★★★★☆</span> (Four)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">More than thirty-five years ago, when the weather allowed, Wendell Berry began spending his sabbaths outdoors, walking a...</td>
+            <td><a href="https://books.toscrape.com/catalogue/untitled-collection-sabbath-poems-2014_953/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Unseen City: The Majesty of Pigeons, the Discreet Charm of Snails & Other Wonders of the Urban Wilderness</td>
+            <td class="price">£44.18</td>
+            <td class="rating"><span class="stars">★★★★☆</span> (Four)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">It all started with Nathanael Johnson’s decision to teach his daughter the name of every tree they passed on their walk ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/unseen-city-the-majesty-of-pigeons-the-discreet-charm-of-snails-other-wonders-of-the-urban-wilderness_952/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Unicorn Tracks</td>
+            <td class="price">£18.78</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">After a savage attack drives her from her home, sixteen-year-old Mnemba finds a place in her cousin Tumelo’s successful ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/unicorn-tracks_951/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Unbound: How Eight Technologies Made Us Human, Transformed Society, and Brought Our World to the Brink</td>
+            <td class="price">£25.52</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">Although we usually think of technology as something unique to modern times, our ancestors began to create the first tec...</td>
+            <td><a href="https://books.toscrape.com/catalogue/unbound-how-eight-technologies-made-us-human-transformed-society-and-brought-our-world-to-the-brink_950/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Tsubasa: WoRLD CHRoNiCLE 2 (Tsubasa WoRLD CHRoNiCLE #2)</td>
+            <td class="price">£16.28</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">DUAL WORLDS, DUAL SIGHTS In the land of Nirai Kanai, there are two realms, one that is the "outside" world, and another ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/tsubasa-world-chronicle-2-tsubasa-world-chronicle-2_949/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Throwing Rocks at the Google Bus: How Growth Became the Enemy of Prosperity</td>
+            <td class="price">£31.12</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">Capital in the Twenty-First Century meets The Second Machine Age in this stunning and optimistic tour de force on the pr...</td>
+            <td><a href="https://books.toscrape.com/catalogue/throwing-rocks-at-the-google-bus-how-growth-became-the-enemy-of-prosperity_948/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">This One Summer</td>
+            <td class="price">£19.49</td>
+            <td class="rating"><span class="stars">★★★★☆</span> (Four)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">Every summer, Rose goes with her mom and dad to a lake house in Awago Beach. It's their getaway, their refuge. Rosie's f...</td>
+            <td><a href="https://books.toscrape.com/catalogue/this-one-summer_947/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">Thirst</td>
+            <td class="price">£17.27</td>
+            <td class="rating"><span class="stars">★★★★★</span> (Five)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">On a searing summer Friday, Eddie Chapman has been stuck for hours in a traffic jam. There are accidents along the highw...</td>
+            <td><a href="https://books.toscrape.com/catalogue/thirst_946/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Torch Is Passed: A Harding Family Story</td>
+            <td class="price">£19.09</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">Andrea Harding is a recent college graduate looking forward to attending Duke Law School when her world is turned upside...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-torch-is-passed-a-harding-family-story_945/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Secret of Dreadwillow Carse</td>
+            <td class="price">£56.13</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">A princess and a peasant girl must embark on a dangerous quest to outwit a centuries-old warning foretelling the fall of...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-secret-of-dreadwillow-carse_944/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Pioneer Woman Cooks: Dinnertime: Comfort Classics, Freezer Food, 16-Minute Meals, and Other Delicious Ways to Solve Supper!</td>
+            <td class="price">£56.41</td>
+            <td class="rating"><span class="stars">★☆☆☆☆</span> (One)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">THERE’S NO TIME LIKE DINNERTIME!Oh, don’t get me wrong. I adore breakfast. I love lunch! But dinnertime definitely tops ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-pioneer-woman-cooks-dinnertime-comfort-classics-freezer-food-16-minute-meals-and-other-delicious-ways-to-solve-supper_943/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Past Never Ends</td>
+            <td class="price">£56.50</td>
+            <td class="rating"><span class="stars">★★★★☆</span> (Four)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">A simple task, Attorney Chester Morgan thinks. Get a copy of a public record for a young man whose only friend has died ...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-past-never-ends_942/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+
+        <tr>
+            <td class="font-medium">The Natural History of Us (The Fine Art of Pretending #2)</td>
+            <td class="price">£45.22</td>
+            <td class="rating"><span class="stars">★★★☆☆</span> (Three)</td>
+            <td><span class="badge in-stock">In stock (16 available)</span></td>
+            <td class="desc-text">One class assignment. One second chance at love. The school player is all in. Now he needs to win back the sweet commitm...</td>
+            <td><a href="https://books.toscrape.com/catalogue/the-natural-history-of-us-the-fine-art-of-pretending-2_941/index.html" target="_blank" class="link-btn">View Page ↗</a></td>
+        </tr>
+        
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        function filterTable() {
+            const input = document.getElementById("searchInput");
+            const filter = input.value.toLowerCase();
+            const rows = document.querySelectorAll("#booksTable tbody tr");
+            rows.forEach(row => {
+                const text = row.innerText.toLowerCase();
+                row.style.display = text.includes(filter) ? "" : "none";
+            });
+        }
+    </script>
+</body>
+</html>
+    

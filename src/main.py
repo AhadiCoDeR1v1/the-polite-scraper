@@ -1,4 +1,4 @@
-"""The Polite Scraper - Main Entrypoint & Pipeline Checkpoints."""
+"""The Polite Scraper - Main Entrypoint & Comprehensive Pipeline."""
 
 import argparse
 from datetime import datetime, timezone
@@ -6,18 +6,20 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from src.config import (
     BOOKS_CSV_PATH,
     BOOKS_JSON_PATH,
     CACHE_DIR,
+    DASHBOARD_HTML_PATH,
     ERRORS_JSON_PATH,
     OUTPUT_DIR,
     RUN_REPORT_JSON_PATH,
     START_URL,
 )
 from src.crawler import CatalogueCrawler, DiscoveredBook
+from src.dashboard import generate_dashboard
 from src.fetcher import PoliteFetcher
 from src.models import RunReport, ValidatedBookRecord, ValidationErrorRecord
 from src.normalizer import normalize_record
@@ -26,7 +28,7 @@ from src.storage import StorageManager
 
 
 def run_stage_1(fetcher: PoliteFetcher) -> None:
-    """Stage 1: Fetch catalogue page 1 once, cache it, test cache hit on second run."""
+    """Stage 1 Checkpoint: Fetch catalogue page 1 once, cache it, test cache hit."""
     print("=== Stage 1: Fetch Once, Cache Once ===")
     target_url = START_URL
     result = fetcher.fetch(target_url)
@@ -40,7 +42,7 @@ def run_stage_1(fetcher: PoliteFetcher) -> None:
 
 
 def run_stage_2(fetcher: PoliteFetcher):
-    """Stage 2: Discover three catalogue pages and 60 unique book URLs."""
+    """Stage 2 Checkpoint: Discover three catalogue pages and 60 unique book URLs."""
     print("=== Stage 2: Discover Three Catalogue Pages ===")
     crawler = CatalogueCrawler(fetcher=fetcher, start_url=START_URL, max_pages=3)
     result = crawler.crawl()
@@ -49,7 +51,7 @@ def run_stage_2(fetcher: PoliteFetcher):
 
 
 def run_stage_3(fetcher: PoliteFetcher) -> List[Dict[str, Any]]:
-    """Stage 3: Extract raw records from all 60 book detail pages."""
+    """Stage 3 Checkpoint: Extract raw records from all 60 book detail pages."""
     print("=== Stage 3: Extract Book Details ===")
     crawl_result = CatalogueCrawler(fetcher=fetcher, start_url=START_URL, max_pages=3).crawl()
     raw_records: List[Dict[str, Any]] = []
@@ -76,7 +78,7 @@ def run_stage_3(fetcher: PoliteFetcher) -> List[Dict[str, Any]]:
 
 
 def run_stage_4(fetcher: PoliteFetcher) -> List[ValidatedBookRecord]:
-    """Stage 4: Normalize, validate with Pydantic, save to output/books.json idempotently."""
+    """Stage 4 Checkpoint: Normalize, validate with Pydantic, save to output/books.json idempotently."""
     print("=== Stage 4: Validate Normalized Records ===")
     raw_records = run_stage_3(fetcher)
     
@@ -113,13 +115,14 @@ def run_stage_4(fetcher: PoliteFetcher) -> List[ValidatedBookRecord]:
     return validated_records
 
 
-def run_stage_5(fetcher: PoliteFetcher, inject_fault: bool = True) -> RunReport:
-    """Stage 5: Fault tolerance & run reporting. Survives broken pages without crashing."""
-    print(f"=== Stage 5: Survive Failures, Report the Run (inject_fault={inject_fault}) ===")
+def run_pipeline(fetcher: PoliteFetcher, inject_fault: bool = False) -> RunReport:
+    """Execute the full end-to-end scraping pipeline with error resilience, reporting, and extras."""
     start_time_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     start_timestamp = time.time()
 
-    crawl_result = CatalogueCrawler(fetcher=fetcher, start_url=START_URL, max_pages=3).crawl()
+    print("[PIPELINE] 1. Crawling catalogue (limit: 3 pages)...")
+    crawler = CatalogueCrawler(fetcher=fetcher, start_url=START_URL, max_pages=3)
+    crawl_result = crawler.crawl()
     book_queue = list(crawl_result.discovered_books)
 
     if inject_fault:
@@ -127,10 +130,10 @@ def run_stage_5(fetcher: PoliteFetcher, inject_fault: bool = True) -> RunReport:
             url="https://books.toscrape.com/catalogue/fake-broken-book-404_9999/index.html",
             source_page="https://books.toscrape.com/catalogue/page-1.html",
         )
-        # Insert in the middle to test that the loop continues afterwards
         book_queue.insert(10, synthetic_broken)
         print(f"[TEST INJECTION] Injected 1 synthetic broken URL: {synthetic_broken.url}")
 
+    print(f"[PIPELINE] 2. Extracting and validating {len(book_queue)} book detail pages...")
     validated_records: List[ValidatedBookRecord] = []
     validation_errors: List[ValidationErrorRecord] = []
     failed_urls: List[str] = []
@@ -159,10 +162,16 @@ def run_stage_5(fetcher: PoliteFetcher, inject_fault: bool = True) -> RunReport:
             print(f"[EXCEPTION HANDLED] Failed processing {book.url}: {exc}")
             failed_urls.append(book.url)
 
+    # 3. Storage and Change Detection
     storage = StorageManager(output_dir=OUTPUT_DIR)
+    change_stats = storage.compute_change_detection(validated_records)
+    print(f"[CHANGE DETECTION (EXTRA)] New: {change_stats['new']}, Changed: {change_stats['changed']}, Unchanged: {change_stats['unchanged']}, Gone: {change_stats['gone']}")
+
     storage.save_books_json(validated_records)
     storage.save_errors_json(validation_errors)
+    storage.save_books_csv(validated_records)
 
+    # 4. Generate Run Report
     end_time_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     duration = round(time.time() - start_timestamp, 2)
 
@@ -181,14 +190,19 @@ def run_stage_5(fetcher: PoliteFetcher, inject_fault: bool = True) -> RunReport:
     )
 
     RUN_REPORT_JSON_PATH.write_text(json.dumps(report.model_dump(), indent=2), encoding="utf-8")
-    print(f"[STORAGE] Written run report to {RUN_REPORT_JSON_PATH.name}")
 
-    print("\n--- Stage 5 Checkpoint Run Report ---")
+    # 5. Generate Standalone HTML Dashboard
+    generate_dashboard(
+        books_json_path=BOOKS_JSON_PATH,
+        report_json_path=RUN_REPORT_JSON_PATH,
+        output_path=DASHBOARD_HTML_PATH,
+    )
+
+    print("\n==========================================")
+    print("      THE POLITE SCRAPER RUN REPORT       ")
+    print("==========================================")
     print(json.dumps(report.model_dump(), indent=2))
-    print("-------------------------------------")
-
-    saved_books = json.loads(BOOKS_JSON_PATH.read_text(encoding="utf-8"))
-    print(f"Checkpoint Stage 5: books.json records = {len(saved_books)}, failed_pages = {report.failed_pages}")
+    print("==========================================\n")
 
     return report
 
@@ -219,11 +233,12 @@ def main() -> None:
     elif args.stage == 4:
         run_stage_4(fetcher)
     elif args.stage == 5:
-        run_stage_5(fetcher, inject_fault=True)
+        run_pipeline(fetcher, inject_fault=True)
+    elif args.stage == 6:
+        run_pipeline(fetcher, inject_fault=False)
     else:
-        # Default full run without injected fault
-        inject = args.inject_fault
-        run_stage_5(fetcher, inject_fault=inject)
+        # Default full run
+        run_pipeline(fetcher, inject_fault=args.inject_fault)
 
 
 if __name__ == "__main__":

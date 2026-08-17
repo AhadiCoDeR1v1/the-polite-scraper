@@ -39,7 +39,7 @@ def parse_availability(avail_str: str) -> Tuple[str, bool, Optional[int]]:
     cleaned = " ".join(avail_str.split())
     in_stock = "in stock" in cleaned.lower()
     stock_count = None
-    match = re.search(r"\((\d+)\s+available\)", cleaned, re.IGNORECASE)
+    match = re.search(r"\(\s*(\d+)\s+available\s*\)", cleaned, re.IGNORECASE)
     if match:
         stock_count = int(match.group(1))
     return cleaned, in_stock, stock_count
@@ -67,8 +67,11 @@ def normalize_record(raw_record: Dict[str, Any]) -> Tuple[Optional[ValidatedBook
             if not desc:
                 desc = None
 
+        raw_title = raw_record.get("title", "")
+        clean_title = " ".join(raw_title.split())
+
         record_dict = {
-            "title": raw_record.get("title", "").strip(),
+            "title": clean_title,
             "product_url": url,
             "price_text": raw_price,
             "price_gbp": price_gbp,
