@@ -57,7 +57,6 @@ class PoliteFetcher:
         match_detail = re.search(r"catalogue/([^/]+)/index\.html", path)
         if match_detail:
             slug = match_detail.group(1)
-            # Sanitize slug
             safe_slug = re.sub(r"[^\w\-]", "_", slug)
             return self.cache_dir / f"detail-{safe_slug}.html"
 
@@ -84,7 +83,6 @@ class PoliteFetcher:
                     from_cache=True,
                 )
             except Exception as e:
-                # If cache reading fails, proceed to network
                 print(f"[CACHE READ ERROR] {url}: {e}")
 
         # 2. Enforce polite delay between network requests
@@ -97,6 +95,7 @@ class PoliteFetcher:
         try:
             self._last_request_time = time.time()
             response = self.session.get(url, timeout=self.timeout)
+            response.encoding = "utf-8"  # Ensure proper UTF-8 decoding for currency symbols (£)
             size = len(response.content)
 
             # Check status code
