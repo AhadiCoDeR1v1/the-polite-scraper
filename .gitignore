@@ -1,0 +1,22 @@
+# Virtual Environment
+.venv/
+env/
+venv/
+ENV/
+
+# Python Cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# Scraper Cache (never commit cached raw HTML)
+cache/
+*.html.cache
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
